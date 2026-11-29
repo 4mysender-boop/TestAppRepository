@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CYBERDIG '99 — симулятор екскаватора</title>
+<style>
+  :root { --cyan:#29e6ff; --pink:#ff2bd6; --yel:#ffd23f; --orange:#ff7a3c; --green:#8cff5a; --bg:#0a0214; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--cyan);
+    font-family: "Courier New", "Lucida Console", monospace; user-select:none; }
+  #game { position:fixed; inset:0; width:100vw; height:100vh; image-rendering:pixelated; image-rendering:crisp-edges; display:block; }
+  /* CRT overlay */
+  #crt { position:fixed; inset:0; pointer-events:none; z-index:5;
+    background: repeating-linear-gradient(0deg, rgba(0,0,0,0.28) 0px, rgba(0,0,0,0.28) 1px, transparent 2px, transparent 3px),
+                radial-gradient(ellipse at center, transparent 55%, rgba(10,0,25,0.75) 100%);
+    animation: flicker 0.12s infinite; }
+  @keyframes flicker { 0%{opacity:.94} 50%{opacity:1} 100%{opacity:.96} }
+  .panel { position:fixed; z-index:6; background:rgba(12,2,24,0.72); border:2px solid var(--pink);
+    box-shadow: 0 0 8px var(--pink), inset 0 0 12px rgba(255,43,214,0.25); padding:8px 10px; font-size:13px;
+    text-shadow: 0 0 4px currentColor; }
+  .panel h3 { margin:0 0 6px; font-size:12px; color:var(--pink); letter-spacing:2px; }
+  #status { top:12px; left:12px; min-width:260px; }
+  #stats { top:12px; right:12px; min-width:230px; border-color:var(--cyan); box-shadow:0 0 8px var(--cyan), inset 0 0 12px rgba(41,230,255,0.2); }
+  #stats h3 { color:var(--cyan); }
+  .row { display:flex; justify-content:space-between; gap:12px; white-space:pre; line-height:1.45; }
+  .row b { color:var(--yel); font-weight:normal; }
+  .bar { position:relative; height:9px; border:1px solid var(--cyan); margin:3px 0 6px; background:rgba(41,230,255,0.07); }
+  .bar .fill { position:absolute; top:0; bottom:0; left:50%; width:0; }
+  .bar .mid { position:absolute; left:50%; top:-2px; bottom:-2px; width:1px; background:var(--yel); }
+  .bar.load .fill { left:0; }
+  #radarWrap { bottom:12px; right:12px; padding:6px; border-color:var(--green); box-shadow:0 0 8px var(--green); }
+  #radar { display:block; width:140px; height:140px; image-rendering:pixelated; }
+  #help { bottom:12px; left:12px; max-width:430px; border-color:var(--yel); box-shadow:0 0 8px var(--yel); color:var(--yel); font-size:12px; }
+  #help h3 { color:var(--yel); }
+  #help .k { display:inline-block; min-width:44px; padding:0 4px; margin-right:6px; border:1px solid var(--yel); text-align:center; color:#fff; }
+  #help .grid { display:grid; grid-template-columns: 1fr 1fr; gap:2px 14px; }
+  #msg { top:42%; left:50%; transform:translateX(-50%); font-size:22px; color:var(--yel); border-color:var(--yel);
+    box-shadow:0 0 14px var(--yel); animation: blink 0.4s steps(2) infinite; }
+  @keyframes blink { 50% { opacity:.55 } }
+  #crosshair { position:fixed; z-index:6; top:50%; left:50%; width:18px; height:18px; margin:-9px 0 0 -9px; pointer-events:none;
+    border:1px solid rgba(41,230,255,0.5); border-radius:50%; }
+  .hidden { display:none !important; }
+  #title { position:fixed; inset:0; z-index:10; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    background: linear-gradient(180deg, rgba(10,2,20,0.92) 0%, rgba(42,11,61,0.85) 60%, rgba(255,43,214,0.35) 100%); text-align:center; }
+  #title h1 { margin:0; font-size:min(11vw,96px); letter-spacing:6px; font-style:italic;
+    background: linear-gradient(180deg, #fff36b 0%, #ff9a3c 45%, #ff2bd6 100%); -webkit-background-clip:text; background-clip:text; color:transparent;
+    filter: drop-shadow(0 0 10px #ff2bd6) drop-shadow(3px 3px 0 #29e6ff); }
+  #title h2 { color:var(--cyan); letter-spacing:8px; font-size:18px; text-shadow:0 0 8px var(--cyan); margin:10px 0 30px; }
+  #title p { color:var(--yel); font-size:20px; animation: blink 0.8s steps(2) infinite; text-shadow:0 0 6px var(--yel); }
+  #title small { color:#c9a6ff; margin-top:20px; max-width:620px; line-height:1.6; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="crt"></div>
+<div id="crosshair"></div>
+
+<div id="status" class="panel">
+  <h3>// ХОДОВА ЧАСТИНА</h3>
+  <div class="row"><span>ЛІВА ГУС.</span></div><div class="bar"><div class="mid"></div><div class="fill" id="barL"></div></div>
+  <div class="row"><span>ПРАВА ГУС.</span></div><div class="bar"><div class="mid"></div><div class="fill" id="barR"></div></div>
+  <div class="row"><span>ШВИДКІСТЬ</span><b id="vSpeed">0.0 km/h</b></div>
+  <h3 style="margin-top:8px">// ГІДРАВЛІКА</h3>
+  <div class="row"><span>БАШТА</span><b id="vSwing">0°</b></div>
+  <div class="row"><span>СТРІЛА</span><b id="vBoom">0°</b></div>
+  <div class="row"><span>РУКОЯТЬ</span><b id="vStick">0°</b></div>
+  <div class="row"><span>КОВШ</span><b id="vBucket">0°</b></div>
+  <div class="row"><span>ЗУБИ↔ҐРУНТ</span><b id="vDepth">0 m</b></div>
+</div>
+
+<div id="stats" class="panel">
+  <h3>// ВАНТАЖ</h3>
+  <div class="bar load"><div class="fill" id="barLoad"></div></div>
+  <div class="row"><span>У КОВШІ</span><b id="vLoad">0</b></div>
+  <div class="row"><span>ВИКОПАНО</span><b id="vDug">0</b></div>
+  <div class="row"><span>У DUMP ZONE</span><b id="vDel">0</b></div>
+  <div class="row" style="margin-top:6px;color:#c9a6ff"><span id="vClock"></span></div>
+</div>
+
+<div id="radarWrap" class="panel"><canvas id="radar" width="140" height="140"></canvas></div>
+
+<div id="help" class="panel">
+  <h3>// КЕРУВАННЯ  [H — сховати]</h3>
+  <div class="grid">
+    <div><span class="k">Q</span>ліва гусениця ▲</div><div><span class="k">W</span>права гусениця ▲</div>
+    <div><span class="k">A</span>ліва гусениця ▼</div><div><span class="k">S</span>права гусениця ▼</div>
+    <div><span class="k">Q+W</span>вперед</div><div><span class="k">A+S</span>назад</div>
+    <div><span class="k">Z</span>башта ⟲</div><div><span class="k">X</span>башта ⟳</div>
+    <div><span class="k">←</span>стрілу вгору</div><div><span class="k">→</span>стрілу вниз</div>
+    <div><span class="k">↑</span>ковш підгорнути</div><div><span class="k">↓</span>ковш відкрити</div>
+    <div><span class="k">E</span>рукоять від себе</div><div><span class="k">D</span>рукоять до себе</div>
+    <div><span class="k">миша</span>роззирнутися</div><div><span class="k">V</span>вид ззовні</div>
+    <div><span class="k">R</span>погляд прямо</div><div><span class="k">M</span>звук</div>
+  </div>
+  <div style="margin-top:6px;color:#c9a6ff">Опусти ковш у ґрунт, підгорни (↑), підніми стрілу, поверни башту до жовтого кола DUMP ZONE і відкрий ковш (↓).</div>
+</div>
+
+<div id="msg" class="panel hidden"></div>
+
+<div id="title">
+  <h1>CYBERDIG '99</h1>
+  <h2>СИМУЛЯТОР ЕКСКАВАТОРА // NEON EARTHWORKS</h2>
+  <p>▶ НАТИСНИ БУДЬ-ЯКУ КЛАВІШУ ◀</p>
+  <small>Ти в кабіні 30-тонного кібер-екскаватора. Копай ґрунт і вивантажуй його у жовту DUMP ZONE ліворуч від старту.<br>
+  Q/A — ліва гусениця, W/S — права, Z/X — башта, ←/→ — стріла, ↑/↓ — ковш, E/D — рукоять.</small>
+</div>
+
+<script>/*__BUNDLE__*/</script>
+</body>
+</html>
